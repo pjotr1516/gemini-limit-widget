@@ -17,15 +17,7 @@ class UsageWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         for (p in UsageStore.enabledProviders(ctx)) {
-            when (val r = UsageFetcher.fetch(ctx, p)) {
-                is FetchResult.Ok -> {
-                    UsageStore.save(ctx, p, r.usage)
-                    Alerts.check(ctx, p, r.usage)
-                }
-                FetchResult.NeedsLogin -> UsageStore.saveError(ctx, p, ctx.getString(R.string.err_login))
-                is FetchResult.Failed -> UsageStore.saveError(ctx, p, r.message)
-            }
-            UsageWidget.refreshAll(ctx)
+            UsageFetcher.store(ctx, p, UsageFetcher.fetch(ctx, p))
         }
         return Result.success()
     }

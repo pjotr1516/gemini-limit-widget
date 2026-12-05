@@ -2,13 +2,13 @@ package dev.geminilimit.widget
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -23,13 +23,14 @@ import kotlin.coroutines.resume
 
 sealed class FetchResult {
     data class Ok(val usage: Usage) : FetchResult()
-    object NeedsLogin : FetchResult()
+    data class NeedsLogin(val why: String) : FetchResult()
     data class Failed(val message: String) : FetchResult()
 }
 
 /**
- * Loads a provider's usage page in an off-screen WebView that shares cookies with
- * LoginActivity, then runs that provider's script (see Scripts.kt) until it returns numbers.
+ * Reads usage by running a provider's script (Scripts.kt) in a WebView that shares cookies
+ * with LoginActivity. fetch() uses an off-screen WebView for background refresh; read() works
+ * on any WebView, including the visible one in LoginActivity.
  */
 object UsageFetcher {
     private const val POLL_MS = 500L
@@ -52,74 +53,65 @@ object UsageFetcher {
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
     }
 
+    /** Background refresh: load the usage page off-screen, then read it. */
     suspend fun fetch(ctx: Context, provider: Provider): FetchResult = withContext(Dispatchers.Main) {
-        withTimeoutOrNull(45_000) { load(ctx.applicationContext, provider) }
-            ?: FetchResult.Failed("Isteklo vreme")
-    }
-
-    private suspend fun load(ctx: Context, provider: Provider): FetchResult =
-        suspendCancellableCoroutine { cont ->
-            val handler = Handler(Looper.getMainLooper())
-            val webView = WebView(ctx)
-            configure(webView, ctx)
+        val webView = WebView(ctx.applicationContext)
+        try {
+            configure(webView, ctx.applicationContext)
             // Give the page a real size so client-side rendering lays out normally.
             webView.measure(1080, 2400)
             webView.layout(0, 0, 1080, 2400)
+            withTimeoutOrNull(50_000) {
+                val url = loadAndWait(webView, provider.usageUrl)
+                if (provider.isLoginUrl(url)) FetchResult.NeedsLogin("preusmereno na prijavu")
+                else read(webView, provider)
+            } ?: FetchResult.Failed("Isteklo vreme")
+        } finally {
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
 
-            var finished = false
-            var started = false
-            var polls = 0
-            var lastJson: JSONObject? = null
-
-            fun finish(result: FetchResult) {
-                if (finished) return
-                finished = true
-                handler.removeCallbacksAndMessages(null)
-                webView.stopLoading()
-                webView.destroy()
-                if (cont.isActive) cont.resume(result)
-            }
-
-            fun poll() {
-                if (finished) return
-                webView.evaluateJavascript(provider.extractJs) { raw ->
-                    val json = parse(raw)
-                    if (json != null) lastJson = json
-                    when {
-                        json == null -> Unit
-                        json.optBoolean("signin") -> return@evaluateJavascript finish(FetchResult.NeedsLogin)
-                        json.has("error") ->
-                            return@evaluateJavascript finish(FetchResult.Failed(json.getString("error")))
-                        json.has("five") && json.has("week") ->
-                            return@evaluateJavascript finish(FetchResult.Ok(toUsage(json)))
-                    }
-                    polls++
-                    if (polls >= MAX_POLLS) {
-                        val partial = lastJson
-                        finish(
-                            if (partial != null && (partial.has("five") || partial.has("week")))
-                                FetchResult.Ok(toUsage(partial))
-                            else FetchResult.Failed("Procenti nisu pronađeni")
-                        )
-                    } else {
-                        handler.postDelayed({ poll() }, POLL_MS)
-                    }
-                }
-            }
-
+    /** Loads a URL and returns the final URL once the page has finished loading. */
+    suspend fun loadAndWait(webView: WebView, url: String): String =
+        suspendCancellableCoroutine { cont ->
             webView.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    if (provider.isLoginUrl(url)) {
-                        finish(FetchResult.NeedsLogin)
-                    } else if (!started) {
-                        started = true
-                        handler.postDelayed({ poll() }, POLL_MS)
-                    }
+                override fun onPageFinished(view: WebView, finalUrl: String) {
+                    if (cont.isActive) cont.resume(finalUrl)
                 }
             }
+            webView.loadUrl(url)
+        }
 
-            cont.invokeOnCancellation { handler.post { finish(FetchResult.Failed("Otkazano")) } }
-            webView.loadUrl(provider.usageUrl)
+    /** Polls the provider's script on an already-loaded page. Must run on the main thread. */
+    suspend fun read(webView: WebView, provider: Provider): FetchResult {
+        // Let the Claude script start a fresh request even if it already ran on this page.
+        evaluate(webView, "window.__cuStarted=false;window.__cu=null;")
+        var last: JSONObject? = null
+        repeat(MAX_POLLS) {
+            delay(POLL_MS)
+            val json = parse(evaluate(webView, provider.extractJs)) ?: return@repeat
+            last = json
+            when {
+                json.optBoolean("signin") ->
+                    return FetchResult.NeedsLogin(json.optString("why", "nisi prijavljen"))
+                json.has("error") -> return FetchResult.Failed(json.getString("error"))
+                json.has("five") && json.has("week") -> return FetchResult.Ok(toUsage(json))
+            }
+        }
+        val partial = last
+        return when {
+            partial != null && (partial.has("five") || partial.has("week")) -> FetchResult.Ok(toUsage(partial))
+            else -> FetchResult.Failed(
+                "Procenti nisu pronađeni" +
+                    (partial?.optString("debug")?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+            )
+        }
+    }
+
+    private suspend fun evaluate(webView: WebView, js: String): String? =
+        suspendCancellableCoroutine { cont ->
+            webView.evaluateJavascript(js) { if (cont.isActive) cont.resume(it) }
         }
 
     private fun parse(raw: String?): JSONObject? = try {
@@ -140,7 +132,7 @@ object UsageFetcher {
         error = "",
     )
 
-    /** "2026-12-05T17:40:00Z" → "17:40" today, or "čet 09:00" later in the week. */
+    /** "2026-12-05T17:40:00Z" → "↻ 17:40" today, or "↻ čet 09:00" later in the week. */
     fun formatReset(iso: String): String {
         if (iso.isBlank()) return ""
         return try {
@@ -151,5 +143,19 @@ object UsageFetcher {
         } catch (e: Exception) {
             ""
         }
+    }
+
+    /** Saves a result and fires alerts; shared by the worker and LoginActivity. */
+    fun store(ctx: Context, p: Provider, r: FetchResult) {
+        when (r) {
+            is FetchResult.Ok -> {
+                UsageStore.save(ctx, p, r.usage)
+                Alerts.check(ctx, p, r.usage)
+            }
+            is FetchResult.NeedsLogin ->
+                UsageStore.saveError(ctx, p, ctx.getString(R.string.err_login) + " (" + r.why + ")")
+            is FetchResult.Failed -> UsageStore.saveError(ctx, p, r.message)
+        }
+        UsageWidget.refreshAll(ctx)
     }
 }

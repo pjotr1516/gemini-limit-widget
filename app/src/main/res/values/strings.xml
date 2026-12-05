@@ -4,8 +4,10 @@
     <string name="widget_description">Gemini i Claude limiti: 5 sati i nedelja</string>
     <string name="intro">Prijavi se jednom na svaki servis, pa dodaj widget na početni ekran. Widget se osvežava na svakih 15 minuta, a odmah kad dodirneš ikonicu za osvežavanje.</string>
     <string name="show_in_widget">Prikaži u widgetu</string>
-    <string name="login_to">Prijavi se na %1$s</string>
-    <string name="login_done">Gotovo – prijavljen sam</string>
+    <string name="login_to">Otvori %1$s (prijava i čitanje)</string>
+    <string name="read_now">Pročitaj limite</string>
+    <string name="reading">Čitam…</string>
+    <string name="read_ok">%1$s: 5h %2$d%%, nedelja %3$d%%</string>
     <string name="refresh_now">Osveži sada</string>
     <string name="refreshing">Osvežavam…</string>
     <string name="alarm_title">Alarm</string>

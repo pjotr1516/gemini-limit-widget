@@ -64,6 +64,11 @@ object Scripts {
               else if (!isWeek && out.five === undefined) { out.five = p; out.fiveReset = resetLine(box || n.parentElement); }
             }
           }
+          if (out.five === undefined && out.week === undefined) {
+            var body = (document.body && document.body.innerText) || '';
+            out.debug = ((document.title || '') + ' | ' + location.pathname + ' | ' + body)
+              .replace(/\s+/g, ' ').slice(0, 160);
+          }
           return JSON.stringify(out);
         })();
     """.trimIndent()
@@ -75,37 +80,51 @@ object Scripts {
      */
     val CLAUDE = """
         (function () {
-          if (location.pathname.indexOf('/login') === 0) return JSON.stringify({ signin: true });
+          if (location.pathname.indexOf('/login') === 0) {
+            return JSON.stringify({ signin: true, why: 'stranica za prijavu' });
+          }
           if (!window.__cuStarted) {
             window.__cuStarted = true;
             window.__cu = null;
             (async function () {
               try {
                 var opts = { credentials: 'include', headers: { 'accept': 'application/json' } };
-                var org = null;
-                var m = document.cookie.match(/(?:^|; )lastActiveOrg=([^;]+)/);
-                if (m) org = decodeURIComponent(m[1]);
-                if (!org) {
-                  var r = await fetch('/api/organizations', opts);
-                  if (r.status === 401 || r.status === 403) { window.__cu = { signin: true }; return; }
-                  var orgs = await r.json();
-                  var pick = orgs.find(function (o) {
-                    return (o.capabilities || []).some(function (c) { return /claude_(pro|max)|chat/.test(c); });
-                  }) || orgs[0];
-                  org = pick && pick.uuid;
+                var r = await fetch('/api/organizations', opts);
+                var body = await r.text();
+                var cf = /just a moment|cloudflare|challenge/i.test(body) ? ' Cloudflare' : '';
+                if (r.status === 401) { window.__cu = { signin: true, why: 'HTTP 401' }; return; }
+                if (!r.ok) {
+                  window.__cu = { error: 'organizations HTTP ' + r.status + cf + ' ' + body.replace(/\s+/g, ' ').slice(0, 60) };
+                  return;
                 }
-                if (!org) { window.__cu = { error: 'Nema Claude organizacije' }; return; }
-                var u = await fetch('/api/organizations/' + org + '/usage', opts);
-                if (u.status === 401 || u.status === 403) { window.__cu = { signin: true }; return; }
-                if (!u.ok) { window.__cu = { error: 'Claude HTTP ' + u.status }; return; }
-                var j = await u.json();
-                var f = j.five_hour, s = j.seven_day;
-                window.__cu = {
-                  five: f ? Math.round(f.utilization) : 0,
-                  fiveResetAt: (f && f.resets_at) || '',
-                  week: s ? Math.round(s.utilization) : 0,
-                  weekResetAt: (s && s.resets_at) || ''
-                };
+                var orgs = JSON.parse(body);
+                if (!orgs.length) { window.__cu = { signin: true, why: 'nema organizacija' }; return; }
+                var m = document.cookie.match(/(?:^|; )lastActiveOrg=([^;]+)/);
+                var preferred = m ? decodeURIComponent(m[1]) : '';
+                function score(o) {
+                  var caps = (o.capabilities || []).join(' ');
+                  return (o.uuid === preferred ? 4 : 0) + (/claude_(pro|max)/.test(caps) ? 2 : 0) + (/chat/.test(caps) ? 1 : 0);
+                }
+                orgs.sort(function (a, b) { return score(b) - score(a); });
+                var last = '';
+                for (var i = 0; i < orgs.length; i++) {
+                  var u = await fetch('/api/organizations/' + orgs[i].uuid + '/usage', opts);
+                  if (u.ok) {
+                    var j = await u.json();
+                    if (j && ('five_hour' in j || 'seven_day' in j)) {
+                      var f = j.five_hour, s = j.seven_day;
+                      window.__cu = {
+                        five: f ? Math.round(f.utilization) : 0,
+                        fiveResetAt: (f && f.resets_at) || '',
+                        week: s ? Math.round(s.utilization) : 0,
+                        weekResetAt: (s && s.resets_at) || ''
+                      };
+                      return;
+                    }
+                  }
+                  last = 'usage HTTP ' + u.status;
+                }
+                window.__cu = { error: last || 'nema podataka o potrošnji' };
               } catch (e) {
                 window.__cu = { error: String(e) };
               }

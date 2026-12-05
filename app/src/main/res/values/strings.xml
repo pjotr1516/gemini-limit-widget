@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI limiti</string>
+    <string name="widget_description">Gemini i Claude limiti: 5 sati i nedelja</string>
+    <string name="intro">Prijavi se jednom na svaki servis, pa dodaj widget na početni ekran. Widget se osvežava na svakih 15 minuta, a odmah kad dodirneš ikonicu za osvežavanje.</string>
+    <string name="show_in_widget">Prikaži u widgetu</string>
+    <string name="login_to">Prijavi se na %1$s</string>
+    <string name="login_done">Gotovo – prijavljen sam</string>
+    <string name="refresh_now">Osveži sada</string>
+    <string name="refreshing">Osvežavam…</string>
+    <string name="alarm_title">Alarm</string>
+    <string name="hint_threshold">Prag u % (npr. 80)</string>
+    <string name="save_threshold">Sačuvaj prag</string>
+    <string name="threshold_saved">Alarm na %1$d%%</string>
+    <string name="test_alarm">Probaj alarm (vibracija)</string>
+    <string name="alert_channel">Upozorenja o limitu</string>
+    <string name="alert_title">%1$s: %2$d%% potrošeno</string>
+    <string name="alert_text">Prozor: %1$s</string>
+    <string name="manual_title">Ručni unos za Gemini</string>
+    <string name="hint_five">5 sati – % potrošeno</string>
+    <string name="hint_week">Nedelja – % potrošeno</string>
+    <string name="save_manual">Sačuvaj ručno</string>
+    <string name="logout">Odjavi se sa svega i obriši podatke</string>
+    <string name="label_five">5 sati</string>
+    <string name="label_week">Nedelja</string>
+    <string name="never_updated">Još nije osveženo</string>
+    <string name="err_login">Prijavi se u aplikaciji</string>
+    <string name="refresh_desc">Osveži</string>
+</resources>

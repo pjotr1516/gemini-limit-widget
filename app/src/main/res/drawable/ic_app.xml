@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple original icon: two usage bars on a dark tile. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#1F1F1F" android:pathData="M10,2h28a8,8 0,0 1,8 8v28a8,8 0,0 1,-8 8h-28a8,8 0,0 1,-8 -8v-28a8,8 0,0 1,8 -8z" />
+    <path android:fillColor="#3C4043" android:pathData="M10,15h28v6h-28z M10,27h28v6h-28z" />
+    <path android:fillColor="#6EE7B7" android:pathData="M10,15h12v6h-12z" />
+    <path android:fillColor="#FFB74D" android:pathData="M10,27h21v6h-21z" />
+</vector>
